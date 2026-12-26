@@ -1,0 +1,465 @@
+/*--------------------------------------------------
+>> TABLE OF CONTENTS:
+----------------------------------------------------
+# Contact
+# Gallery
+# Newsletter
+--------------------------------------------------*/
+
+/*--------------------------------------------------
+# Contact
+--------------------------------------------------*/
+.contactForm::after {
+	content: '';
+	display: block;
+	clear: both;
+}
+.contactForm {
+    margin: 10px 0 40px;
+}
+.contactForm > fieldset {
+}
+.contactForm .contact-field-item.fullwidth {
+}
+.contactForm .contact-field-item {
+	margin-bottom:10px;
+}
+.contactForm .contact-field-item .contact-field-label {
+	font-weight: 300;
+	letter-spacing: 0.1em;
+	font-size: 1.1em;
+}
+.contactForm .contact-field-item .contact-field-element .form-field {
+    color: #000;
+    background: #fff;
+    border: 1px solid #ccc;
+    padding: 10px 15px;
+    transition: background .4s;
+}
+.contactForm .contact-field-item .contact-field-element .form-field::-webkit-input-placeholder
+{
+   color: #000;
+   opacity:1;
+}
+.contactForm .contact-field-item .contact-field-element .form-field:-moz-placeholder
+{
+   color: #000;
+   opacity:1;
+}
+.contactForm .contact-field-item .contact-field-element .form-field::-moz-placeholder
+{
+  color: #000;
+  opacity:1;
+}
+.contactForm .contact-field-item .contact-field-element .form-field:-ms-input-placeholder
+{
+   color: #000;
+   opacity:1;
+}
+.contactForm .contact-field-item .contact-field-element textarea.form-field {
+	height: 170px;
+}
+.contactForm .contact-field-item .contact-field-element .form-field:focus {
+    background: rgba(255,255,255,.8);
+}
+.contactForm .gdpr_policy {
+    margin: 10px 0;
+}
+.contactForm .gdpr_policy label {
+    display: inline !important;
+    font-weight: 400;
+}
+.contactForm .gdpr_policy label a{
+    color: #eb6909;
+}
+.contactForm .g-recaptcha {
+	margin: 0;
+	float: left;
+}
+.contactForm .contact-submit {
+    float: right;
+}
+.contactForm .form-submit-button {
+    font-size: 16px;
+    font-weight: 700;
+    background: #eb6909;
+    color: #fff;
+    text-transform: uppercase;
+    padding:14px 30px 12px;
+    letter-spacing: .1em;
+}
+.contactForm .form-submit-button:hover {
+    background: #000;
+}
+.contactForm .contact-field-item .contact-field-element ul.list-checkbox-wrap li.contact-field-option {
+    float: left;
+    width: 33%;
+    background: none;
+}
+.contactForm ~ .sendConfirm {
+    margin: 100px 0 0;
+}
+@media only screen and (max-width : 1320px) {
+.contactForm .contact-field-item .contact-field-element ul.list-checkbox-wrap li.contact-field-option {
+    width: 50%;
+}
+}
+@media only screen and (max-width : 991.98px) {
+.contactForm {
+  margin: 10px 0 40px;
+}}
+@media only screen and (max-width : 767.98px) {
+    .contactForm .g-recaptcha {
+        float: none;
+        margin-bottom: 10px;
+    }
+    .contactForm .contact-submit {
+		float: none;
+    }
+.contactForm .contact-field-item .contact-field-element ul.list-checkbox-wrap li.contact-field-option {
+    width: 100%;
+}
+}
+
+@media only screen and (max-width : 360.98px) {
+main.content-wrapper .contact-grid .contact-form {
+  transform: scale(.9);
+  margin: 0 -23px;
+}
+}
+
+/*--------------------------------------------------
+# Gallery
+--------------------------------------------------*/
+{
+    margin: 0 0 30px;
+}
+.holder {
+	line-height: 1.85em;
+	text-align: center;
+	margin-bottom: 10px;
+}
+.holder a {
+    background: #eb6909;
+    color: #fff;
+    line-height: inherit;
+}
+.holder a:hover {
+	background: #000;
+}
+.holder a.jp-current, a.jp-current:hover {
+	background: #000;
+}
+.holder a.jp-disabled, a.jp-disabled:hover {
+    background: #eb6909;
+    color: #fff;
+}
+.holder a.jp-previous::before,
+.holder a.jp-next::before {
+    font-family: "Font Awesome 5 Free";
+    font-weight: bold;
+}
+.highslide-gallery {
+	position: relative;
+	pointer-events: none;
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	grid-gap: 20px;
+	min-height: auto !important;
+}
+.highslide-gallery * {
+	pointer-events: all;
+}
+.highslide-gallery .highslideContainer {
+	position: relative;
+	display: inline-block;
+	margin: 0;
+	padding: 0;
+}
+.highslide-gallery .highslideContainer.subgallery a.highslide .folderBackground span {
+	position: absolute;
+	left: 5px;
+	right: 5px;
+	top: auto;
+	bottom: 5px;
+	background: rgba(0,0,0,.5);
+	text-align: center;
+	text-transform: uppercase;
+	font-size: 1.8em;
+	line-height: 1.5em;
+	box-shadow: 0 0 10px rgba(0,0,0,.2);
+	transition: background .4s, transform .4s;
+}
+.highslide-gallery .highslideContainer.subgallery:hover a.highslide .folderBackground span {
+	background: rgba(0,0,0,.75);
+	transform: translate(10px, -10px);
+}
+.highslide-gallery .highslideContainer.subgallery a.highslide::before {
+	content: none;
+}
+.highslide-gallery .highslideContainer.subgallery a.highslide::after {
+	content: none;
+}
+.highslide-gallery .highslideContainer a.highslide {
+	position: relative;
+	display: block;
+	box-shadow: 0px 0px 0px rgba(0,0,0,.2);
+	transition: transform .4s, box-shadow .4s;
+}
+.highslide-gallery .highslideContainer a.highslide img {
+	border: none;
+	width: 100%;
+	height: auto;
+	display: block;
+}
+.highslide-gallery .highslideContainer a.highslide:hover {
+	box-shadow: 10px -10px 0px rgba(0,0,0,.3);
+}
+
+@media only screen and (max-width : 768px) {
+	.highslide-gallery {
+		grid-template-columns: repeat(2, 1fr);
+	}
+	.highslide-gallery .highslideContainer.subgallery:hover a.highslide::before {
+		background: none;
+	}
+	.highslide-gallery .highslideContainer.subgallery a.highslide .folderBackground span {
+		right: 0;
+		padding: 5px 15px;
+		font-size: 18px;
+	}
+	.highslide-gallery .highslideContainer:hover a.highslide::before {
+	}
+}
+@media only screen and (max-width : 640px) {
+}
+@media only screen and (max-width : 480px) {
+}
+
+/* Breadcrumbs */
+.breadcrumb {
+    position: relative;
+    background: #eb6909;
+	text-align: center;
+	border: none;
+	height: 27px;
+	line-height: 27px;
+	font-weight: normal;
+	padding: 0 10px;
+	color: #fff;
+	border-radius: 0;
+}
+.breadcrumb span {
+	font-size: 0;
+}
+.breadcrumb span::before {
+	content: '\f105';
+	font-family: "Font Awesome 5 Free";
+	font-weight: bold;
+	font-size: 14px;
+	margin: 0 5px;
+}
+.breadcrumb a {
+	color: #fff;
+	text-decoration: none;
+	-webkit-transition: color 0.6s;
+    transition: color 0.6s;
+}
+.breadcrumb a:hover {
+	color: #333;
+	text-decoration: none;
+}
+
+/* Back button */
+.backbtn {
+	background: none;
+	text-indent: 0;
+	font-size: 0;
+	text-decoration: none;
+	color: #333;
+	width: auto;
+	height: auto;
+	margin-top: 10px;
+	border-radius: 5px;
+}
+.backbtn::after {
+	content: '\f060';
+	font-family: "Font Awesome 5 Free";
+	font-weight: bold;
+	font-size: 14px;
+	display: inline-block;
+	padding: 4px 10px;
+	border-radius: 0;
+	background: #999;
+	transition: background .4s, color .4s;
+}
+.backbtn:hover {
+	text-decoration: none;
+}
+.backbtn:hover::after {
+	background: #fff;
+}
+
+/* Pop Up */
+.highslide-container .highslide-caption {
+	font-size: 14px;
+	color: #fff;
+	text-align: center;
+	font-weight: normal;
+	background: #2e2e2e;
+}
+.highslide-container .highslide-caption strong {
+	font-size: 18px;
+	line-height: 30px;
+	font-weight: bold;
+}
+.highslide-container .highslide-dimming{
+	background: rgba(0,0,0,.5);
+	opacity: 1!important;
+}
+.highslide-wrapper, .highslide-outline,
+.highslide-container table, .highslide-container td {
+	background: none!important;
+}
+.highslide-container img.highslide-image,
+.highslide-container .highslide-image {
+	border: 0px!important;
+	box-shadow: 0px 0px 20px #000;
+}
+
+/*--------------------------------------------------
+# Newsletter
+--------------------------------------------------*/
+section.newsletter form#form-nl {
+    position: relative;
+    margin: 0px auto;
+    max-width: 547px;
+    width: 100%;
+}
+section.newsletter form#form-nl ol,section.newsletter form#form-nl ol > li{
+	margin:0;
+	padding:0;
+	list-style:none;
+}
+section.newsletter form#form-nl ol {
+    display: grid;
+    grid-template-columns: 1fr 118px;
+}
+section.newsletter form#form-nl ol li {
+	position: relative;
+	width: auto!important;
+}
+section.newsletter form#form-nl label.field-title {
+    display: none;
+}
+section.newsletter form#form-nl ol li#NewsletterFirstNameHeader, section.newsletter form#form-nl ol li#NewsletterLastNameHeader {
+    display: none;
+}
+section.newsletter form#form-nl li > span {
+	display: block;
+}
+section.newsletter form#form-nl ol li#NewsletterEmailHeader {
+    order: 1;
+}
+section.newsletter form#form-nl ol li#NewsletterListHeader {
+    display: none;
+}
+section.newsletter form#form-nl .txtbox-long {
+    width: 100%;
+    color: #0b0705;
+    text-shadow: 0 0 0 #0b0705;
+    background: #f2f2f2;
+    border: 0;
+    padding: 15px 13px;
+    transition: border .4s;
+    line-height: 20px;
+    font-size: 14px;
+    letter-spacing: .14em;
+    font-weight: 300;
+    border-radius: 10px 0 0 10px;
+}
+section.newsletter form#form-nl .txtbox-long::-webkit-input-placeholder
+{
+   color: #0b0705;
+   opacity:1;
+}
+section.newsletter form#form-nl .txtbox-long:-moz-placeholder
+{
+   color: #0b0705;
+   opacity:1;
+}
+section.newsletter form#form-nl .txtbox-long::-moz-placeholder
+{
+  color: #0b0705;
+  opacity:1;
+}
+section.newsletter form#form-nl .txtbox-long:-ms-input-placeholder
+{
+   color: #0b0705;
+   opacity:1;
+}
+section.newsletter form#form-nl .txtbox-long:focus {
+    border-bottom: 1px solid rgba(255,255,255,.6);
+}
+section.newsletter form#form-nl .required {
+	color:#f00;
+}
+section.newsletter form#form-nl .gdpr_policy label {
+    display: inline-block !important;
+    font-weight: 300;
+    font-size: 14px;
+    color: #2a1e0d;
+    text-shadow: 0 0 0 #2a1e0d;
+    letter-spacing: .1em;
+}
+section.newsletter form#form-nl .gdpr_policy label a{
+    color: #2a1e0d;
+    text-shadow: 0 0 0 #2a1e0d;
+}
+section.newsletter form#form-nl .gdpr_policy {
+    grid-column: 1 / 3;
+    text-align: center;
+    order: 3;
+    margin: 15px 0 0;
+}
+section.newsletter form#form-nl #NewsletterSubmitHeader {
+    order: 2;
+}
+section.newsletter form#form-nl #NewsletterSubmitHeader #subscriber-submit {
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 700;
+    background: #be9963;
+    text-transform: uppercase;
+    color: #fff;
+    padding: 15px 5px;
+    border: none;
+    width: 100%;
+    letter-spacing: .1em;
+    border-radius: 0 10px 10px 0;
+}
+section.newsletter form#form-nl #NewsletterSubmitHeader #subscriber-submit:hover {
+    background: #000;
+}
+section.newsletter form#form-nl .clearFix{
+	display:none;
+}
+
+@media only screen and (max-width : 1199.98px) {
+
+}
+@media only screen and (max-width : 767px) {
+	section.newsletter form#form-nl ol {
+		grid-template-columns: 1fr;
+	}
+	section.newsletter form#form-nl ol li {
+	    width: 100%;
+	}
+	section.newsletter form#form-nl .gdpr_policy,
+	section.newsletter form#form-nl #NewsletterSubmitHeader {
+		grid-column: auto;
+	}
+
+section.newsletter form#form-nl #NewsletterSubmitHeader #subscriber-submit{border-radius:10px;margin:5px 0 0}
+section.newsletter form#form-nl .txtbox-long{border-radius:10px}
+}

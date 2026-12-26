@@ -1,0 +1,952 @@
+/**
+ * Écrit un cookie côté navigateur via `document.cookie`.
+ *
+ * Helper bas niveau utilisé par toute la logique de consentement (agree,
+ * reject, savePreferences) pour persister les choix RGPD dans les
+ * cookies CookieGDPR* — aucune persistance serveur, le consentement vit
+ * uniquement dans le navigateur du visiteur.
+ *
+ * @param {string} nom - Nom du cookie (ex. "CookieGDPR2", "CookieGDPRTracking").
+ * @param {string|number} valeur - Valeur à stocker (encodée via encodeURIComponent()).
+ * @param {?Date} [expires=null] - Date d'expiration ; null = cookie de session.
+ * @param {?string} [path=null] - Chemin de validité du cookie (ex. "/").
+ * @param {?string} [domain=null] - Domaine de validité (calculé côté serveur dans Cookie.php).
+ * @param {boolean} [secure=false] - Pose l'attribut Secure (HTTPS uniquement).
+ * @returns {void}
+ *
+ * @see src/Nenuphar/Cookies/Services/Cookie.php  Domaine/chemin/expiration des cookies CookieGDPR* (data-attributs).
+ */
+function setCookie(nom, valeur, expires = null, path = null, domain = null, secure = false) {
+    document.cookie = `${nom}=${encodeURIComponent(valeur)}${
+        expires ? `; expires=${expires.toUTCString()}` : ''}${
+        path ? `; path=${path}` : ''}${
+        domain ? `; domain=${domain}` : ''}${
+        secure === true ? '; secure' : ''}`;
+}
+
+/**
+ * Extrait et désérialise la valeur d'un cookie à partir d'une position dans
+ * `document.cookie`.
+ *
+ * Helper interne de getCookie() : lit du `offset` donné jusqu'au prochain `;`
+ * (ou la fin de la chaîne) puis décode la valeur. Une valeur que
+ * `decodeURIComponent()` refuse (séquence `%` invalide, cookie posé par un
+ * autre script) est renvoyée brute plutôt que de lever une exception.
+ *
+ * @param {number} offset - Index dans `document.cookie` juste après le `=` du cookie cherché.
+ * @returns {string} Valeur décodée du cookie (brute si le décodage échoue).
+ */
+function getCookieVal(offset) {
+    let endstr = document.cookie.indexOf(';', offset);
+    if (endstr === -1) {
+        endstr = document.cookie.length;
+    }
+
+    const rawValue = document.cookie.substring(offset, endstr);
+    try {
+        return decodeURIComponent(rawValue);
+    } catch {
+        return rawValue;
+    }
+}
+
+/**
+ * Récupère la valeur d'un cookie par son nom, ou null s'il est absent.
+ *
+ * Utilisé par setCheckboxByCookies() pour repositionner les toggles de la
+ * modale selon les choix RGPD déjà mémorisés côté navigateur.
+ *
+ * @param {string} nom - Nom du cookie recherché (ex. "CookieGDPR2").
+ * @returns {?string} Valeur dé-échappée du cookie, ou null si introuvable.
+ */
+function getCookie(nom) {
+    const arg = `${nom}=`;
+    const alen = arg.length;
+    const clen = document.cookie.length;
+    let i = 0;
+    while (i < clen) {
+        const j = i + alen;
+        if (document.cookie.substring(i, j) === arg) {
+            return getCookieVal(j);
+        }
+        i = document.cookie.indexOf(' ', i) + 1;
+        if (i === 0) {
+            break;
+        }
+    }
+
+    return null;
+}
+
+/**
+ * Catégories de consentement optionnelles, dans l'ordre d'affichage de la modale.
+ *
+ * Une seule table pour les trois usages qui recopiaient chacun la liste des toggles
+ * (refus, enregistrement, relecture) — c'est ce qui a permis au handler clavier de
+ * `preferences_prompt_submit` de n'écrire que `CookieGDPRTracking` pendant des années
+ * (Lot 1 CMP, Redmine #1043232).
+ *
+ * - `toggle`  : id de la case à cocher dans les templates `cookies.tpl` et `cookie_policy_content.tpl`.
+ * - `key`     : préfixe des data-attributs de `#cookiegpdr` (`data-cookie-analytics`,
+ *               `data-cookie-analytics-expiration`, `data-cookie-analytics-path`).
+ * - `cookie`  : nom du cookie CookieGDPR* (repli si le data-attribut manque).
+ * - `purge`   : préfixes des cookies tiers à expirer quand la catégorie est refusée.
+ *               `_ga` couvre `_ga`, `_ga_<id>`, `_gat`, `_gat_<id>`. Les cookies Matomo (`_pk_*`)
+ *               ne sont pas touchés : le tag `{piwik}` reste inchangé (décision RST 2026-10-05).
+ * - `legacyCookie` : cookie relu quand celui de la catégorie est absent (choix antérieur à la
+ *               catégorie). S'il est celui d'une autre catégorie, le repli de celle-ci s'applique aussi.
+ *
+ * @type {Array<{toggle: string, key: string, cookie: string, purge: string[]}>}
+ */
+const CONSENT_CATEGORIES = [
+    // toggle_cat8 = protection des formulaires (reCAPTCHA seul), sortie des contenus tiers par
+    // #1043646 ; sans choix propre, le visiteur garde celui qu'il avait donné aux contenus tiers.
+    { category: 'antispam', toggle: 'toggle_cat8', key: 'cookieAntispam', cookie: 'CookieGDPRAS', legacyCookie: 'CookieGDPRTP', purge: [] },
+    // toggle_cat7 = contenus tiers depuis le Lot 3 (#1043234) ; `legacyCookie` = l'ancienne catégorie
+    // pixels / réseaux sociaux, relue pour les visiteurs ayant choisi avant.
+    { category: 'third_party_content', toggle: 'toggle_cat7', key: 'cookieThirdParty', cookie: 'CookieGDPRTP', legacyCookie: 'CookieGDPRTracking', purge: [] },
+    { category: 'analytics', toggle: 'toggle_cat9', key: 'cookieAnalytics', cookie: 'CookieGDPRAN', purge: ['_ga', '_gid'] },
+    { category: 'ad_storage', toggle: 'toggle_cat10', key: 'cookieAdStorage', cookie: 'CookieGDPRADST', purge: ['_gcl_'] },
+    { category: 'ad_user_data', toggle: 'toggle_cat11', key: 'cookieAdUserData', cookie: 'CookieGDPRADUD', purge: [] },
+    { category: 'ad_personalization', toggle: 'toggle_cat12', key: 'cookieAdPersonalized', cookie: 'CookieGDPRADPERSO', purge: [] },
+];
+
+/**
+ * Élément porteur des data-attributs de consentement (nom, chemin, expiration de
+ * chaque cookie CookieGDPR*), rendu par le serveur : `<span id="cookiegpdr">` pour
+ * `{cookies}`, `<script id="cookiegpdr">` pour `{cookie_policy}`. L'id porte la typo
+ * `gpdr` volontairement (contrat DOM avec les templates).
+ *
+ * @returns {?HTMLElement} L'élément, ou null hors d'une page portant la bannière.
+ */
+function consentRoot() {
+    return document.getElementById('cookiegpdr');
+}
+
+/**
+ * Écrit un cookie CookieGDPR* d'après les data-attributs de `#cookiegpdr`.
+ *
+ * @param {string} key - Préfixe dataset (`cookies` pour le cookie maître, sinon `CONSENT_CATEGORIES[].key`).
+ * @param {number} value - 0, 1 ou 2.
+ * @returns {void}
+ */
+function writeConsentCookie(key, value) {
+    const root = consentRoot();
+    if (root === null || !root.dataset[key]) {
+        return;
+    }
+    setCookie(
+        root.dataset[key],
+        value,
+        new Date(root.dataset[`${key}Expiration`]),
+        root.dataset[`${key}Path`],
+    );
+}
+
+/**
+ * Enregistre la décision du visiteur dans `pxm_consent` : version de la politique, date et
+ * catégories accordées (Lot 2 CMP, #1043233).
+ *
+ * Nom, version et expiration (12 mois) viennent des data-attributs de `#cookiegpdr`
+ * (`Consent::viewVars()`). Le serveur relit ce cookie : si la version a changé ou si la date a
+ * plus de 12 mois, il réaffiche la bannière. Les `CookieGDPR*` restent écrits en parallèle :
+ * ce sont eux que lisent les plugins. La valeur JSON est passée brute à `setCookie()`, qui
+ * l'encode lui-même (un encodage préalable serait doublé).
+ *
+ * @param {string[]} grantedCategories - Catégories accordées (`CONSENT_CATEGORIES[].category`).
+ * @returns {void}
+ */
+function writeConsentRecord(grantedCategories) {
+    const root = consentRoot();
+    if (root === null || !root.dataset.consentRecord) {
+        return;
+    }
+    const record = {
+        v: parseInt(root.dataset.consentVersion, 10) || 1,
+        d: new Date().toISOString().slice(0, 10),
+        c: grantedCategories,
+    };
+    const expiration = root.dataset.consentRecordExpiration ? new Date(root.dataset.consentRecordExpiration) : null;
+    setCookie(root.dataset.consentRecord, JSON.stringify(record), expiration, '/');
+}
+
+/**
+ * Expire les cookies tiers dont le nom commence par l'un des préfixes donnés.
+ *
+ * Les cookies Google (`_ga*`, `_gid`, `_gcl_*`) sont posés sur le domaine
+ * nu ou sur un domaine parent (`.example.com`) : un `document.cookie` sans `domain` ne les
+ * atteindrait pas. On tente donc chaque niveau de domaine, de l'hôte complet au domaine de
+ * second niveau — une tentative sur un domaine qui ne porte pas le cookie est sans effet.
+ *
+ * @param {string[]} prefixes - Préfixes de noms de cookies à expirer.
+ * @returns {string[]} Noms des cookies effectivement visés.
+ */
+function purgeThirdPartyCookies(prefixes) {
+    if (!prefixes.length || !document.cookie) {
+        return [];
+    }
+    const names = document.cookie.split(';')
+        .map((pair) => pair.split('=')[0].trim())
+        .filter((name) => name !== '' && prefixes.some((prefix) => name.indexOf(prefix) === 0));
+
+    const host = window.location.hostname;
+    const labels = host.split('.');
+    const domains = [null, host];
+    for (let i = 0; i < labels.length - 1; i++) {
+        domains.push(`.${labels.slice(i).join('.')}`);
+    }
+    const expired = 'Thu, 01 Jan 1970 00:00:01 GMT';
+
+    names.forEach((name) => {
+        domains.forEach((domain) => {
+            document.cookie = `${name}=; expires=${expired}; path=/${domain ? `; domain=${domain}` : ''}`;
+        });
+    });
+
+    return names;
+}
+
+/**
+ * Masque tous les écrans de la modale (consentement, paramétrage, à propos).
+ *
+ * Gardé contre l'absence d'un écran : les deux familles de templates n'ont pas la
+ * même structure.
+ *
+ * @returns {void}
+ */
+function hideConsentScreens() {
+    ['sdgdpr_modal_wrapper', 'consent_wrapper_advanced', 'consent_wrapper_about'].forEach((id) => {
+        const screen = document.getElementById(id);
+        if (screen !== null) {
+            screen.style.display = 'none';
+        }
+    });
+}
+
+/**
+ * Enregistre le choix par catégorie et recharge la page.
+ *
+ * Fonction UNIQUE d'enregistrement, appelée par le clic et par la touche Espace sur
+ * « Valider », et par `reject()`. Pour CHAQUE catégorie on écrit son cookie CookieGDPR*
+ * à 1 (toggle coché) ou 0 (décoché) — la valeur 0 est posée explicitement, et non
+ * l'absence de cookie, pour matérialiser un refus tracé plutôt qu'un consentement
+ * « jamais répondu ». Un toggle absent du DOM vaut refus. Les cookies tiers des catégories
+ * refusées sont expirés (refus initial comme retrait d'un consentement antérieur). Enfin le
+ * cookie maître est posé à 2 (= choix granulaire, à distinguer du 1 de « Tout accepter »),
+ * puis la page est rechargée : c'est au rendu serveur suivant que les plugins Smarty
+ * décident quoi charger.
+ *
+ * @returns {void}
+ *
+ * @see src/Nenuphar/Cookies/Services/Consent.php  Lecture serveur de ces cookies.
+ */
+function savePreferences() {
+    if (consentRoot() === null) {
+        return;
+    }
+    let refusedPrefixes = [];
+    const grantedCategories = [];
+    CONSENT_CATEGORIES.forEach((category) => {
+        const toggle = document.getElementById(category.toggle);
+        const granted = toggle !== null && toggle.checked;
+        writeConsentCookie(category.key, granted ? 1 : 0);
+        if (granted) {
+            grantedCategories.push(category.category);
+        } else {
+            refusedPrefixes = refusedPrefixes.concat(category.purge);
+        }
+    });
+    writeConsentCookie('cookies', 2);
+    writeConsentRecord(grantedCategories);
+    purgeThirdPartyCookies(refusedPrefixes);
+
+    hideConsentScreens();
+    window.location.reload();
+}
+
+/**
+ * Refuse toutes les catégories de cookies optionnelles puis enregistre le choix.
+ *
+ * Décoche les toggles non essentiels, les marque comme « utilisés » (dataset.used) puis
+ * appelle directement `savePreferences()` — plus de `.click()` simulé sur « Valider ».
+ * C'est l'action « Tout refuser » de la bannière/modale.
+ *
+ * @returns {void}
+ */
+function reject() {
+    CONSENT_CATEGORIES.forEach((category) => {
+        const toggle = document.getElementById(category.toggle);
+        if (toggle !== null) {
+            toggle.checked = false;
+            toggle.dataset.used = 'true';
+        }
+    });
+    savePreferences();
+}
+
+/**
+ * Accepte le consentement « global » et recharge la page.
+ *
+ * Pose le cookie maître (data-cookies, valeur 1) avec son expiration/chemin
+ * lus sur les data-attributs de #cookiegpdr (renseignés côté serveur par le
+ * service Cookie.php), masque la modale, puis force un rechargement complet
+ * pour que le serveur re-rende la page en tenant compte du consentement.
+ *
+ * Le rechargement est nécessaire : c'est au prochain rendu serveur que les
+ * scripts tiers (analytics, ads) seront ou non injectés selon le cookie.
+ *
+ * @returns {void}
+ *
+ * @see src/Nenuphar/Cookies/Services/Cookie.php  Génération du nom/chemin/expiration du cookie maître.
+ */
+function agree() {
+    writeConsentCookie('cookies', 1);
+    writeConsentRecord(CONSENT_CATEGORIES.map((category) => category.category));
+    hideConsentScreens();
+
+    window.location.reload();
+}
+
+/**
+ * Coche toutes les catégories puis accepte globalement.
+ *
+ * C'est l'action « Tout autoriser » : les toggles sont cochés pour que la modale
+ * reflète le choix si elle est rouverte avant le rechargement, puis `agree()` pose
+ * le cookie maître à 1.
+ *
+ * @returns {void}
+ */
+function acceptAll() {
+    CONSENT_CATEGORIES.forEach((category) => {
+        const toggle = document.getElementById(category.toggle);
+        if (toggle !== null) {
+            toggle.checked = true;
+            toggle.dataset.used = 'true';
+        }
+    });
+    agree();
+}
+
+/**
+ * Bascule la modale vers l'écran de paramétrage avancé (choix par catégorie).
+ *
+ * Masque l'écran de consentement simple et l'écran « à propos », affiche le
+ * panneau avancé. Déclenché par les boutons « Personnaliser » de la modale
+ * `cookie_policy_content.tpl` (la modale `cookies.tpl` passe par navModalAction).
+ *
+ * @returns {void}
+ */
+function complex() {
+    document.getElementById('sdgdpr_modal_wrapper').style.display = 'none';
+    document.getElementById('consent_wrapper_advanced').style.display = 'block';
+    document.getElementById('consent_wrapper_about').style.display = 'none';
+}
+
+/**
+ * Retrouve les trois écrans de la modale sdgdpr (`cookie_policy_content.tpl`) de la copie cliquée.
+ *
+ * Les écrans sont frères : quand la modale existe deux fois (rendue dans la page ET réinjectée en
+ * AJAX dans `#ajaxGdprContent`), `getElementById` viserait la première copie, pas celle qui est
+ * affichée (1043668, lot M13). Sans origine, ou hors d'un écran, repli sur le document.
+ *
+ * @param {?Element} origin - Élément cliqué (onglet), ou null.
+ * @returns {{consent: ?HTMLElement, advanced: ?HTMLElement, about: ?HTMLElement}} Écrans trouvés.
+ */
+function gdprScreens(origin) {
+    const screen = origin && typeof origin.closest === 'function'
+        ? origin.closest('#sdgdpr_modal_wrapper, #consent_wrapper_advanced, #consent_wrapper_about')
+        : null;
+    const find = (id) => (screen && screen.parentElement
+        ? [...screen.parentElement.children].find((child) => child.id === id)
+        : null) || document.getElementById(id);
+
+    return {
+        consent: find('sdgdpr_modal_wrapper'),
+        advanced: find('consent_wrapper_advanced'),
+        about: find('consent_wrapper_about'),
+    };
+}
+
+/**
+ * Affiche l'écran de consentement principal de la modale (masque avancé/à propos).
+ *
+ * Appelée par l'écouteur délégué {@link onGdprActionClick} (`data-gdpr-action="show-consent"` de
+ * `cookie_policy_content.tpl`), et encore exposée sur `window` pour les gabarits clients qui
+ * auraient gardé l'ancien `onclick`.
+ *
+ * @param {?Element} [origin=null] - Onglet cliqué : limite la bascule à sa copie de la modale.
+ * @returns {void}
+ */
+function gdprShowConsent(origin = null) {
+    const { consent, advanced, about } = gdprScreens(origin);
+    if (advanced) advanced.style.display = 'none';
+    if (consent) consent.style.display = 'block';
+    if (about) about.style.display = 'none';
+}
+
+/**
+ * Affiche l'écran « à propos des cookies » de la modale (masque consentement/avancé).
+ *
+ * Appelée par l'écouteur délégué {@link onGdprActionClick} (`data-gdpr-action="show-about"`).
+ *
+ * @param {?Element} [origin=null] - Onglet cliqué : limite la bascule à sa copie de la modale.
+ * @returns {void}
+ */
+function gdprShowAbout(origin = null) {
+    const { consent, advanced, about } = gdprScreens(origin);
+    if (advanced) advanced.style.display = 'none';
+    if (consent) consent.style.display = 'none';
+    if (about) about.style.display = 'block';
+}
+
+/**
+ * Onglet d'en-tête actif pour chaque état de {@link navModalAction} (#1044829).
+ *
+ * « Personnaliser » (`parameters`) est un sous-écran de « Consentement » : il garde cet onglet
+ * actif. `valide` n'y figure pas : il ne touche pas aux onglets.
+ *
+ * @type {Object<string, ('consent'|'about')>}
+ */
+const ACTIVE_TAB_BY_STATE = { consent: 'consent', parameters: 'consent', about: 'about' };
+
+/**
+ * Synchronise l'état visuel et ARIA des onglets d'en-tête d'une copie de la modale `cookies.tpl`.
+ *
+ * Les onglets sont cherchés dans `#sdgdpr_modal_header` uniquement : les boutons du pied
+ * (`valide`, `parameters`) portent eux aussi `data-gdpr-nav` et ne doivent pas recevoir `active`.
+ * `active` est toujours posé/retiré ; `aria-selected` et `tabindex` (0 actif, -1 inactif, roving
+ * tabindex du pattern WAI-ARIA Tabs) seulement sur un élément `role="tab"` : les copies clientes
+ * anciennes du gabarit (onglets en `role="button"`) ne reçoivent que la classe.
+ *
+ * L'appartenance à l'en-tête est testée par `closest()` plutôt que par un sélecteur composé
+ * `#sdgdpr_modal_header …` : quand deux copies coexistent (ids dupliqués), le moteur de sélecteurs
+ * de jsdom résout l'id composé sur la première copie du document.
+ *
+ * @param {ParentNode} scope - Copie de la modale (`#sdgdpr_modal_wrapper`) ou document.
+ * @param {('consent'|'about')} activeNav - Onglet à marquer actif.
+ * @returns {void}
+ */
+function syncModalTabs(scope, activeNav) {
+    ['consent', 'about'].forEach((nav) => {
+        const tab = [...scope.querySelectorAll(`[data-gdpr-nav="${nav}"]`)]
+            .find((element) => element.closest('#sdgdpr_modal_header') !== null);
+        if (!tab) {
+            return;
+        }
+        const selected = nav === activeNav;
+        tab.classList.toggle('active', selected);
+        if (tab.getAttribute('role') === 'tab') {
+            tab.setAttribute('aria-selected', selected ? 'true' : 'false');
+            tab.setAttribute('tabindex', selected ? '0' : '-1');
+        }
+    });
+}
+
+/**
+ * Navigue entre les onglets de la modale `cookies.tpl` (consent / about /
+ * parameters) en jouant sur les classes `d-none`, l'affichage des boutons et
+ * l'onglet actif de l'en-tête.
+ *
+ * Appelée par l'écouteur délégué {@link onGdprActionClick} (`data-gdpr-action="nav"` +
+ * `data-gdpr-nav` de `cookies.tpl`), par l'écouteur clavier {@link onGdprTabKeydown} et par
+ * {@link focusConsentCategory}. Toutes les sélections sont gardées (`if (element)`) car selon
+ * la variante affichée certains blocs sont absents.
+ *
+ * Onglet actif (#1044829, défaut D1 : « Consentement » gardait `active` après un clic sur
+ * « À propos ») : synchronisé par {@link syncModalTabs} dans la même copie (`scope`) que les
+ * blocs, selon {@link ACTIVE_TAB_BY_STATE}. Pas de court-circuit quand l'onglet cliqué est déjà
+ * actif : « Consentement » en état `parameters` ramène au panneau consent. Sans origine
+ * (`focusConsentCategory`), le scope est le document entier : depuis #1044855 la page ne porte
+ * plus qu'une copie ({@link keepSingleModal}), c'est donc la copie affichée.
+ *
+ * Focus (#1044855, D1) : en état `parameters`, le focus va sur le premier interrupteur du
+ * panneau avancé, le bouton « Personnaliser » qui l'avait étant masqué.
+ *
+ * @param {('consent'|'about'|'valide'|'parameters')} navAction - Onglet/état cible à afficher.
+ * @param {?Element} [origin=null] - Élément cliqué : limite la recherche à sa copie de la modale.
+ * @returns {void}
+ */
+function navModalAction(navAction, origin = null) {
+    const scope = (origin && typeof origin.closest === 'function' && origin.closest('#sdgdpr_modal_wrapper')) || document;
+    const byId = (id) => scope.querySelector(`#${id}`);
+    const consent = byId('consent_wrapper_consent');
+    const advanced = byId('consent_wrapper_advanced');
+    const about = byId('consent_wrapper_about');
+    const btnValide = byId('preferences_prompt_submit');
+    const btnParameters = byId('sdgdpr_modal_buttons-params');
+
+    const states = {
+        consent: { consent: true, advanced: false, about: false, parameters: true, valide: false },
+        about: { consent: false, advanced: false, about: true, parameters: true, valide: false },
+        valide: { parameters: true, valide: false },
+        parameters: { consent: false, advanced: true, about: false, parameters: false, valide: true },
+    };
+    const state = states[navAction];
+    if (!state) {
+        return;
+    }
+    const apply = (element, visible) => {
+        if (element && visible !== undefined) {
+            element.classList.toggle('d-none', !visible);
+        }
+    };
+    apply(consent, state.consent);
+    apply(advanced, state.advanced);
+    apply(about, state.about);
+    apply(btnParameters, state.parameters);
+    apply(btnValide, state.valide);
+    if (ACTIVE_TAB_BY_STATE[navAction]) {
+        syncModalTabs(scope, ACTIVE_TAB_BY_STATE[navAction]);
+    }
+    // #1044855 (D1) : « Personnaliser » vient de passer en d-none ; sans déplacement explicite, le
+    // focus retombe sur body et le visiteur au clavier ou au lecteur d'écran perd sa position. Il va
+    // sur le premier interrupteur du panneau avancé (cookies essentiels dans cookies.tpl).
+    if (navAction === 'parameters' && advanced) {
+        const firstSwitch = advanced.querySelector('label[for^="toggle_"]');
+        if (firstSwitch !== null) {
+            firstSwitch.focus();
+        }
+    }
+}
+
+/**
+ * Ne garde qu'une copie de la modale dans la page et retire les autres (#1044855, décision D2).
+ *
+ * Une modale « fermée » reste dans le DOM (`display:none`). Si une seconde copie arrive (deux
+ * balises qui rendent la modale dans un gabarit, ou rechargement AJAX), les ids sont dupliqués et
+ * tout ce qui cherche dans le document (getElementById, {@link focusConsentCategory},
+ * {@link navModalAction} sans origine, {@link reopenModal}) vise la première copie, parfois
+ * invisible. Seuls les `#sdgdpr_modal_wrapper` sont retirés : le porteur des data-attributs
+ * `#cookiegpdr` est rendu à côté, pas dedans.
+ *
+ * @param {?Element} [keep=null] - Copie à garder (celle qui vient d'être injectée) ; par défaut la première du document.
+ * @returns {?Element} La copie gardée, ou null si la page n'en porte aucune.
+ */
+function keepSingleModal(keep = null) {
+    const copies = [...document.querySelectorAll('[id="sdgdpr_modal_wrapper"]')];
+    const kept = keep !== null && copies.includes(keep) ? keep : (copies[0] || null);
+    copies.forEach((copy) => {
+        if (copy !== kept) {
+            copy.remove();
+        }
+    });
+
+    return kept;
+}
+
+/**
+ * Injecte le fragment AJAX de la modale dans son conteneur, retire toute autre copie et l'affiche.
+ *
+ * Point commun des réouvertures AJAX (`cookies.js`, `cookiepolicy.js`, `cookie_policy_small.tpl`),
+ * qui affichaient auparavant `querySelector('#sdgdpr_modal_wrapper')`, c'est-à-dire la première copie
+ * du document, pas forcément celle qu'elles venaient d'injecter. Le recâblage des boutons
+ * (`initCookiesFunctions`, `setCheckboxByCookies`) reste à l'appelant, comme avant.
+ *
+ * @param {Element} container - Conteneur du fragment (`#ajaxGdprContent`).
+ * @param {string} html - HTML renvoyé par `/{lang}/cookies-policy-modal[-b]`.
+ * @returns {?Element} La modale injectée, ou null si le fragment n'en contient pas (rien n'est retiré).
+ *
+ * @see src/Nenuphar/Core/Controller/GlobalController.php  `cookiesPolicyModalAction` / `cookiesPolicyModalBAction`.
+ */
+function injectModal(container, html) {
+    container.innerHTML = html;
+    const injected = container.querySelector('[id="sdgdpr_modal_wrapper"]');
+    if (injected === null) {
+        return null;
+    }
+    keepSingleModal(injected);
+    injected.style.display = 'block';
+
+    return injected;
+}
+
+/**
+ * Rouvre la modale de consentement et repositionne les toggles selon les
+ * choix déjà mémorisés.
+ *
+ * Appelée par l'écouteur délégué {@link onGdprActionClick} (`data-gdpr-action="reopen"` du lien
+ * « Paramètres cookies » de `cookie_policy.tpl` / `cookies.tpl`). L'appel à
+ * setCheckboxByCookies() est protégé par try/catch : l'échec de la
+ * synchronisation des toggles ne doit pas empêcher l'ouverture de la modale.
+ *
+ * @returns {void}
+ */
+function reopenModal() {
+    document.getElementById('sdgdpr_modal_wrapper').style.display = 'block';
+    try {
+        setCheckboxByCookies();
+    } catch {
+        console.error('error setCheckboxByCookies');
+    }
+}
+
+/**
+ * Ouvre le panneau « Personnaliser » de la modale et met en évidence une catégorie.
+ *
+ * Fonctionne avec les deux familles de templates : `navModalAction('parameters')` pour la
+ * modale Bootstrap (`cookies.tpl`), `complex()` pour la modale historique
+ * (`cookie_policy_content.tpl`).
+ *
+ * @param {string} category - Nom de catégorie (`CONSENT_CATEGORIES[].category`, ex. `tracking`).
+ * @returns {void}
+ */
+function focusConsentCategory(category) {
+    if (document.getElementById('consent_wrapper_consent') !== null) {
+        navModalAction('parameters');
+    } else if (document.getElementById('consent_wrapper_advanced') !== null) {
+        complex();
+    }
+
+    const entry = CONSENT_CATEGORIES.find((item) => item.category === category);
+    const toggle = entry ? document.getElementById(entry.toggle) : null;
+    if (toggle === null) {
+        return;
+    }
+    const row = toggle.closest('.row, .tab, .sdgdpradv_grid') || toggle.parentElement;
+    if (row) {
+        document.querySelectorAll('.pxm-consent-highlight').forEach((el) => el.classList.remove('pxm-consent-highlight'));
+        row.classList.add('pxm-consent-highlight');
+        if (typeof row.scrollIntoView === 'function') {
+            row.scrollIntoView({ block: 'center' });
+        }
+    }
+    const label = document.getElementById(entry.toggle.replace('toggle_', 'label_'));
+    if (label !== null) {
+        label.focus();
+    }
+}
+
+/**
+ * Rouvre le bandeau cookies sur la catégorie demandée.
+ *
+ * Point d'entrée des encadrés « ce contenu nécessite votre accord » rendus par
+ * `{consent_placeholder}` à la place d'un contenu tiers (carte Google,
+ * captcha). Selon la page, la modale est déjà dans le DOM (première visite) ou rechargée en
+ * AJAX par le lien « Paramètres cookies » : on déclenche ce lien puis on attend l'arrivée du
+ * panneau avant de le mettre en évidence.
+ *
+ * Avec le lien AJAX, on attend un panneau **nouveau** (#1044855) : celui d'une copie déjà présente
+ * (modale de la page, ou fragment d'une demande précédente) est retiré par {@link injectModal} à
+ * l'arrivée du fragment ; s'arrêter dessus mettait en évidence une copie aussitôt supprimée.
+ *
+ * @param {string} category - Nom de catégorie (ex. `tracking`).
+ * @returns {boolean} False si aucune bannière n'est présente sur la page.
+ */
+function requestConsent(category) {
+    const reopenLink = document.getElementById('reopenCookiesModalLink');
+    let previous = null;
+    if (reopenLink !== null) {
+        previous = document.getElementById('consent_wrapper_advanced');
+        reopenLink.click();
+    } else if (document.getElementById('sdgdpr_modal_wrapper') !== null) {
+        reopenModal();
+    } else {
+        return false;
+    }
+
+    let attempts = 0;
+    const timer = setInterval(() => {
+        attempts++;
+        const found = document.getElementById('consent_wrapper_advanced');
+        const advanced = found !== previous ? found : null;
+        if (advanced !== null || attempts > 40) {
+            clearInterval(timer);
+            if (advanced !== null) {
+                focusConsentCategory(category);
+            }
+        }
+    }, 50);
+
+    return true;
+}
+
+/**
+ * Câble un bouton de la modale à la souris ET au clavier.
+ *
+ * Les boutons sont des `<a href="javascript:void(0)">` : Entrée déclenche nativement le
+ * clic, mais pas Espace — d'où le `keyup`. Le même `handler` sert aux deux voies : avant
+ * le Lot 1 CMP (#1043232), le chemin clavier de « Valider » avait sa propre copie,
+ * incomplète, de la logique d'enregistrement.
+ * Le clic appelle `preventDefault` : sans lui, le navigateur suit ensuite le
+ * `href="javascript:void(0);"`, que la CSP de production refuse (« Running the JavaScript URL
+ * violates … script-src ») — même raison que dans {@link onGdprActionClick}.
+ *
+ * @param {string} id - Id de l'élément ; ignoré s'il est absent du DOM (variantes de modale).
+ * @param {function(): void} handler - Action à exécuter.
+ * @returns {void}
+ */
+function bindActivate(id, handler) {
+    const element = document.getElementById(id);
+    if (element === null) {
+        return;
+    }
+    element.onclick = (event) => {
+        event.preventDefault();
+        handler();
+    };
+    element.onkeyup = (event) => {
+        if (event.key === ' ') {
+            event.stopPropagation();
+            handler();
+        }
+    };
+}
+
+/**
+ * Câble un toggle de catégorie : le clic le marque « utilisé », Espace sur son label le bascule.
+ *
+ * @param {string} toggleId - Id de la case à cocher (`toggle_catN`).
+ * @returns {void}
+ */
+function bindToggle(toggleId) {
+    const toggle = document.getElementById(toggleId);
+    if (toggle === null) {
+        return;
+    }
+    toggle.onclick = () => {
+        toggle.dataset.used = 'true';
+    };
+    const label = document.getElementById(toggleId.replace('toggle_', 'label_'));
+    if (label !== null) {
+        label.onkeyup = (event) => {
+            if (event.key === ' ') {
+                event.stopPropagation();
+                toggle.click();
+            }
+        };
+    }
+}
+
+/**
+ * Câble tous les gestionnaires d'événements de la bannière/modale de consentement.
+ *
+ * Appelée une fois au DOMContentLoaded, et à nouveau par cookies.js / cookiepolicy.js
+ * après injection AJAX de la modale. Pour chaque bouton/toggle, le handler n'est posé
+ * que si l'élément existe : les templates rendent des variantes de modale différentes
+ * (agree/agree2/agree3, reject/reject2/reject3…), donc tous les IDs ne sont jamais
+ * présents simultanément.
+ *
+ * Couplage fort aux IDs HTML du template : renommer un ID `toggle_cat*`,
+ * `sdgdpr_modal_buttons-*` ou `cookiegpdr` casse silencieusement la modale.
+ *
+ * @returns {void}
+ */
+function initCookiesFunctions() {
+    ['sdgdpr_modal_buttons-reject', 'sdgdpr_modal_buttons-reject2', 'sdgdpr_modal_buttons-reject3']
+        .forEach((id) => bindActivate(id, reject));
+
+    ['sdgdpr_modal_buttons-agree', 'sdgdpr_modal_buttons-agree2', 'sdgdpr_modal_buttons-agree3']
+        .forEach((id) => bindActivate(id, acceptAll));
+
+    ['sdgdpr_modal_buttons-complex', 'sdgdpr_modal_buttons-complex3']
+        .forEach((id) => bindActivate(id, complex));
+
+    // toggle_cat6 = cookies nécessaires (coché, désactivé) : câblé pour l'accessibilité du label.
+    bindToggle('toggle_cat6');
+    CONSENT_CATEGORIES.forEach((category) => bindToggle(category.toggle));
+
+    bindActivate('preferences_prompt_submit', savePreferences);
+}
+
+/**
+ * Valeur mémorisée du choix d'une catégorie, avec le repli sur son `legacyCookie`.
+ *
+ * Le repli suit la chaîne des catégories : anti-spam → contenus tiers → pixels historiques
+ * (`CookieGDPRAS` → `CookieGDPRTP` → `CookieGDPRTracking`), comme `Consent::isGranted()` côté serveur.
+ *
+ * @param {{key: string, cookie: string, legacyCookie?: string}} category - Entrée de `CONSENT_CATEGORIES`.
+ * @param {?HTMLElement} root - Élément `#cookiegpdr` (noms réels des cookies), ou null.
+ * @returns {?string} Valeur du cookie, ou null si aucun choix n'est mémorisé.
+ *
+ * @see src/Nenuphar/Cookies/Services/Consent.php  Même repli côté serveur.
+ */
+function storedConsentValue(category, root) {
+    const value = getCookie((root && root.dataset[category.key]) || category.cookie);
+    if (value !== null || !category.legacyCookie) {
+        return value;
+    }
+    const legacy = CONSENT_CATEGORIES.find((item) => item.cookie === category.legacyCookie);
+
+    return legacy ? storedConsentValue(legacy, root) : getCookie(category.legacyCookie);
+}
+
+/**
+ * Repositionne les toggles de la modale d'après les cookies CookieGDPR* déjà
+ * présents dans le navigateur (état au rouvrir de la modale).
+ *
+ * Si le cookie maître CookieGDPR2 vaut 1 (« tout accepté »), toutes les
+ * catégories sont forcées à cochées ; sinon chaque catégorie est cochée selon
+ * la valeur de son propre cookie. Un toggle absent du DOM est ignoré.
+ *
+ * @returns {void}
+ */
+function setCheckboxByCookies() {
+    const root = consentRoot();
+    const allAccept = getCookie((root && root.dataset.cookies) || 'CookieGDPR2') === '1';
+
+    CONSENT_CATEGORIES.forEach((category) => {
+        const toggle = document.getElementById(category.toggle);
+        if (toggle === null) {
+            return;
+        }
+        const value = allAccept ? '1' : storedConsentValue(category, root);
+        const granted = value !== null && parseInt(value, 10) > 0;
+        toggle.checked = granted;
+        toggle.dataset.used = granted ? 'true' : 'off';
+    });
+}
+
+/**
+ * Écouteur délégué des liens `data-gdpr-action` de la modale (onglets, navigation, réouverture).
+ *
+ * Remplace les `onclick` des gabarits (1043668, lot M13) : la modale est souvent un fragment AJAX
+ * (`/{lang}/cookies-policy-modal[-b]` injecté dans `#ajaxGdprContent`) dont les gestionnaires
+ * inline ne sont hachés dans aucun en-tête CSP — en enforce, les onglets ne basculaient plus.
+ * Posé sur `document`, il vaut pour la modale déjà présente comme pour celle injectée plus tard.
+ * `preventDefault` évite la navigation vers `href="javascript:void(0)"`, elle aussi refusée par la CSP.
+ * Une action inconnue est ignorée.
+ *
+ * @param {MouseEvent} event - Clic remonté jusqu'au document.
+ * @returns {void}
+ *
+ * @see src/smarty/templates/plugins/cookie_policy_content.tpl  `show-consent` / `show-about`.
+ * @see src/smarty/templates/plugins/cookies.tpl  `nav` (+ `data-gdpr-nav`) et `reopen`.
+ * @see src/smarty/templates/plugins/cookie_policy.tpl  `reopen`.
+ */
+function onGdprActionClick(event) {
+    const trigger = event.target instanceof Element ? event.target.closest('[data-gdpr-action]') : null;
+    if (trigger === null) {
+        return;
+    }
+    const actions = {
+        'show-consent': () => gdprShowConsent(trigger),
+        'show-about': () => gdprShowAbout(trigger),
+        nav: () => navModalAction(trigger.dataset.gdprNav, trigger),
+        reopen: () => reopenModal(),
+    };
+    const action = actions[trigger.dataset.gdprAction];
+    if (!action) {
+        return;
+    }
+    event.preventDefault();
+    action();
+}
+
+// Équivalent vanilla de `$(document).off('click.gdpr').on('click.gdpr', …)` (jQuery n'est pas garanti
+// sur les pages qui chargent ce script) : un script évalué deux fois ne double pas l'écouteur.
+if (typeof window.pxmGdprActionClick === 'function') {
+    document.removeEventListener('click', window.pxmGdprActionClick);
+}
+window.pxmGdprActionClick = onGdprActionClick;
+document.addEventListener('click', onGdprActionClick);
+
+/**
+ * Écouteur clavier délégué des onglets de la modale `cookies.tpl` (#1044829, défaut D2).
+ *
+ * Pattern WAI-ARIA Tabs à activation automatique : flèches gauche/droite (bouclage entre les
+ * onglets du même `tablist`), Début, Fin, et Espace (active l'onglet focalisé, que le lien
+ * `<a>` n'active pas nativement). L'onglet atteint est affiché par {@link navModalAction} (qui
+ * lui donne `tabindex="0"`) puis reçoit le focus. Entrée n'est pas traitée : le clic natif du
+ * lien passe déjà par {@link onGdprActionClick}. Une touche combinée à Alt/Ctrl/Méta/Maj, ou
+ * pressée hors d'un `role="tab"` (boutons du pied, copies clientes anciennes en
+ * `role="button"`), est ignorée sans `preventDefault`. Posé sur `document` pour la même
+ * raison CSP que l'écouteur de clic (aucun `on*=` dans les gabarits, fragment AJAX).
+ *
+ * @param {KeyboardEvent} event - Touche remontée jusqu'au document.
+ * @returns {void}
+ *
+ * @see src/smarty/templates/plugins/cookies.tpl  `role="tablist"` / `role="tab"` de l'en-tête.
+ */
+function onGdprTabKeydown(event) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return;
+    }
+    const tab = event.target instanceof Element ? event.target.closest('[role="tab"][data-gdpr-nav]') : null;
+    if (tab === null) {
+        return;
+    }
+    const tablist = tab.closest('[role="tablist"]');
+    const tabs = tablist ? [...tablist.querySelectorAll('[role="tab"][data-gdpr-nav]')] : [tab];
+    const index = tabs.indexOf(tab);
+    const count = tabs.length;
+    const targets = new Map([
+        ['ArrowLeft', (index - 1 + count) % count],
+        ['ArrowRight', (index + 1) % count],
+        ['Home', 0],
+        ['End', count - 1],
+        [' ', index],
+    ]);
+    if (!targets.has(event.key)) {
+        return;
+    }
+    event.preventDefault();
+    const next = tabs[targets.get(event.key)];
+    navModalAction(next.dataset.gdprNav, next);
+    next.focus();
+}
+
+// Même garde anti-doublon que l'écouteur de clic : un script évalué deux fois n'avancerait
+// sinon de deux onglets par flèche.
+if (typeof window.pxmGdprTabKeydown === 'function') {
+    document.removeEventListener('keydown', window.pxmGdprTabKeydown);
+}
+window.pxmGdprTabKeydown = onGdprTabKeydown;
+document.addEventListener('keydown', onGdprTabKeydown);
+
+/**
+ * Écouteur délégué des encadrés « ce contenu nécessite votre accord ».
+ *
+ * Le bouton de `plugins/consent_placeholder.tpl` porte `data-consent-request="<catégorie>"`
+ * (plus de `onclick` inline, compatible CSP) : le clic rouvre le bandeau sur cette catégorie.
+ *
+ * @param {MouseEvent} event - Clic capté sur le document.
+ * @returns {void}
+ * @see src/smarty/templates/plugins/consent_placeholder.tpl
+ */
+function onConsentRequestClick(event) {
+    const trigger = event.target instanceof Element ? event.target.closest('[data-consent-request]') : null;
+    if (trigger === null) {
+        return;
+    }
+    event.preventDefault();
+    requestConsent(trigger.dataset.consentRequest || '');
+}
+
+// Même garde que ci-dessus : un script évalué deux fois ne double pas l'écouteur.
+if (typeof window.pxmConsentRequestClick === 'function') {
+    document.removeEventListener('click', window.pxmConsentRequestClick);
+}
+window.pxmConsentRequestClick = onConsentRequestClick;
+document.addEventListener('click', onConsentRequestClick);
+
+// Contrat DOM : ces fonctions sont appelées par l'écouteur délégué ci-dessus, par
+// cookies.js / cookiepolicy.js après injection AJAX de la modale, et par les `onclick`
+// d'éventuels gabarits clients (copies de cookies*.tpl / cookie_policy*.tpl hors dépôt).
+// L'exposition explicite documente le contrat et le rend indépendant du mode d'évaluation du script.
+Object.assign(window, {
+    gdprShowConsent,
+    gdprShowAbout,
+    navModalAction,
+    reopenModal,
+    initCookiesFunctions,
+    setCheckboxByCookies,
+    savePreferences,
+    reject,
+    agree,
+    complex,
+    // Conservée pour les copies clientes de gabarits (l'encadré {consent_placeholder} passe désormais
+    // par la délégation data-consent-request ci-dessous, sans onclick inline).
+    pxmRequestConsent: requestConsent,
+    // Réouvertures AJAX : cookies.js, cookiepolicy.js, cookie_policy_small.tpl (#1044855).
+    pxmInjectGdprModal: injectModal,
+});
+
+// Point d'entrée : câble les handlers une fois le DOM de la modale disponible.
+// Le script est injecté en page par le plugin Smarty {cookies}
+// (src/smarty/plugins/function.cookies.php) via $assets->addJs, ou par la balise
+// <script id="cookiegpdr"> des templates cookie_policy*.tpl.
+// Une page qui porte deux balises rendant la modale n'en garde qu'une (#1044855), avant le câblage.
+document.addEventListener('DOMContentLoaded', () => {
+    keepSingleModal();
+    initCookiesFunctions();
+});

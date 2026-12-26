@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="robots" content="noindex, nofollow">
+    <link rel="stylesheet" href="../../../cdnnen.proxi.tools/assets/Maps/styles/placecard.min.css%3Fver=1504.css" type="text/css" media="all"/>
+<link rel="stylesheet" href="../../../cdnnen.proxi.tools/assets/Core/libs/leaflet_v1_9_4/leaflet.min.css%3Fver=1504.css" type="text/css" media="all"/>
+<link rel="stylesheet" href="../../../cdnnen.proxi.tools/assets/Core/libs/leaflet_gesture_handling_v1_2_2/dist/leaflet-gesture-handling.min.css%3Fver=1504.css" type="text/css" media="all"/>
+</head>
+<body class="OpenStreetMap">
+    <div id="map"></div>
+    <script>
+        let map = null;
+        let placecard = "<div class=\"maps-placecard placecard__container\">\n    <div class=\"placecard__left\">\n        <div class=\"placecard__business-name\">Teraelec<\/div>\n        <div class=\"placecard__info\">\n            <div class=\"info-detail\">\n                Rue Victor Besme 35 10<br>\n                4800 Verviers\n            <\/div>\n                            <div class=\"info-detail\">\n                    <a href="https://www.teraelecliege.be/maps/map/\&quot;mailto:giovanni@tera-elec.be\&quot;">\n                        <span class=\"placecard-svg ico-place\">\n                            <img src="https://www.teraelecliege.be/maps/map/\&quot;https:\/\/cdnnen.proxi.tools\/assets\/Core\/libs\/fontawesome-pro-7-web\/svgs\/duotone\/envelope.svg\&quot;\n"                                 height=\"15\">\n                        <\/span>\n                        giovanni@tera-elec.be\n                    <\/a>\n                <\/div>\n                                                    <div class=\"info-detail\">\n                    <a href="https://www.teraelecliege.be/maps/map/\&quot;tel:0496" 20 95 52\">\n                        <span class=\"placecard-svg ico-place\">\n                            <img src="https://www.teraelecliege.be/maps/map/\&quot;https:\/\/cdnnen.proxi.tools\/assets\/Core\/libs\/fontawesome-pro-7-web\/svgs\/duotone\/mobile-screen-button.svg\&quot;\n"                                 height=\"15\">\n                        <\/span>\n                        0496 20 95 52\n                    <\/a>\n                <\/div>\n                                                    <div class=\"info-detail\">\n                    <a href="https://www.teraelecliege.be/maps/map/\&quot;\/\/www.teraelecliege.be\&quot;" target=\"_blank\">\n                        <span class=\"placecard-svg ico-place\">\n                            <img src="https://www.teraelecliege.be/maps/map/\&quot;https:\/\/cdnnen.proxi.tools\/assets\/Core\/libs\/fontawesome-pro-7-web\/svgs\/duotone\/earth-europe.svg\&quot;\n"                                 height=\"15\">\n                        <\/span>\n                        www.teraelecliege.be\n                    <\/a>\n                <\/div>\n                    <\/div>\n    <\/div>\n    <div class=\"placecard__right\">\n        <a class=\"placecard__direction-link\" target=\"_blank\"\n           href="https://www.teraelecliege.be/maps/map/\&quot;https:\/\/maps.google.com\/maps\/dir\/\/Rue" Victor Besme 35, Verviers\">\n            <div class=\"placecard__direction-icon\">\n                <img src="https://www.teraelecliege.be/maps/map/\&quot;https:\/\/cdnnen.proxi.tools\/assets\/Core\/libs\/fontawesome-pro-7-web\/svgs\/duotone\/route.svg\&quot;" width=\"25\"\n                     class=\"placecard-svg\">\n            <\/div>\n            Itin\u00e9raires\n        <\/a>\n    <\/div>\n<\/div>";
+        let latitude = 50.585963957158;
+        let longitude = 5.8469030846584;
+        let zoom = 15;
+        let scale = false;
+        
+        
+        function initMap() {
+            
+            L.Icon.Default.imagePath = 'https://cdnnen.proxi.tools/assets/Core/libs/leaflet_v1_9_4/images/';
+            
+            map = L.map('map', {
+                center: [latitude, longitude],
+                zoom: zoom,
+                zoomControl: false,
+                gestureHandling: true,
+                attributionControl: false
+            });
+            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {}).addTo(map);
+            L.marker([latitude, longitude]).addTo(map);
+            if(scale) {
+                L.control.scale({
+                    position: 'bottomright',
+                    imperial: false
+                }).addTo(map);
+            }
+            L.control.zoom({
+                position: 'bottomright',
+            }).addTo(map);
+            window.nenupharLeafletMap = map;
+            
+                            
+                L.control.custom({
+                    position: 'topleft',
+                    content: placecard,
+                    classes: 'location-infobox',
+                }).addTo(map);
+                
+                        
+        }
+        
+
+        window.onload = function(){
+            initMap();
+        };
+
+    </script>
+    <script type="text/javascript" src="../../../cdnnen.proxi.tools/assets/Core/libs/leaflet_v1_9_4/leaflet.js%3Fver=1504"></script>
+<script type="text/javascript" src="../../../cdnnen.proxi.tools/assets/Core/libs/leaflet_v1_9_4/Leaflet.Control.Custom.min.js%3Fver=1504"></script>
+<script type="text/javascript" src="../../../cdnnen.proxi.tools/assets/Core/libs/leaflet_gesture_handling_v1_2_2/dist/leaflet-gesture-handling.min.js%3Fver=1504"></script>
+</body>
+</html>
